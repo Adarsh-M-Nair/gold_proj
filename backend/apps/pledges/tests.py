@@ -19,6 +19,7 @@ from PIL import Image
 from io import BytesIO, StringIO
 
 from apps.customers.models import Customer
+from apps.audit.models import AuditLog
 from apps.jewellery.indexing import PledgeImageUnavailable, read_pledge_image
 from apps.jewellery.models import JewelleryImage, JewelleryItem
 from apps.jewellery.tasks import process_pledge_image
@@ -62,6 +63,9 @@ class PledgeApiTests(TestCase):
 
         aadhaar_response = self.client.get(reverse("pledge-list"), {"search": "123456789012"})
         self.assertEqual(aadhaar_response.data["count"], 1)
+        audit_event = AuditLog.objects.get(action="PLEDGE_SEARCH")
+        self.assertEqual(audit_event.metadata, {"query_length": 12})
+        self.assertNotIn("123456789012", str(audit_event.metadata))
 
     def test_detail_and_soft_delete(self):
         detail = self.client.get(reverse("pledge-detail", args=[self.pledge.id]))
@@ -72,6 +76,7 @@ class PledgeApiTests(TestCase):
         self.assertEqual(deleted.status_code, 204)
         self.pledge.refresh_from_db()
         self.assertEqual(self.pledge.status, Pledge.Status.DELETED)
+        self.assertTrue(AuditLog.objects.filter(action="PLEDGE_SOFT_DELETE", resource_id=str(self.pledge.id)).exists())
         self.assertEqual(self.client.get(reverse("pledge-list")).data["count"], 0)
 
     @patch("apps.pledges.serializers.process_pledge_image.delay")
@@ -107,6 +112,7 @@ class PledgeApiTests(TestCase):
         self.assertEqual(Pledge.objects.count(), 2)
         self.assertEqual(JewelleryItem.objects.count(), 1)
         self.assertEqual(JewelleryImage.objects.count(), 2)
+        self.assertTrue(AuditLog.objects.filter(action="CUSTOMER_ONBOARDING").exists())
         self.assertEqual(response.data["customer"]["masked_aadhaar"], "XXXX XXXX 9013")
 
         self.assertEqual(enqueue.call_count, 2)
@@ -204,6 +210,7 @@ class PledgeApiTests(TestCase):
         self.assertEqual(response.data["upload_url"], "https://storage.example/upload")
         self.assertRegex(response.data["object_key"], r"^uploads/[0-9a-f]{32}\.webp$")
         self.assertEqual(response.data["fields"]["policy"], "signed-policy")
+        self.assertEqual(storage_client.call_args.kwargs, {"public": True})
         storage_client.return_value.generate_presigned_post.assert_called_once()
         call = storage_client.return_value.generate_presigned_post.call_args.kwargs
         self.assertEqual(call["Bucket"], "goldsafe-private")
@@ -404,6 +411,8 @@ class PledgeApiTests(TestCase):
         self.assertIn("/api/v1/images/access/", best["stored_image_url"])
         self.assertEqual([image["id"] for image in best["images"]], [str(side.id), str(front.id)])
         self.assertIn("/api/v1/images/access/", matches[1]["stored_image_url"])
+        search_event = AuditLog.objects.get(action="JEWELLERY_MATCH_SEARCH")
+        self.assertEqual(search_event.metadata, {"match_count": 2, "top_k": 5})
 
     @patch("apps.pledges.views.httpx.post")
     def test_matching_search_limits_results_to_top_k(self, post):

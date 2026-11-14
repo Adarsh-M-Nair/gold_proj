@@ -7,18 +7,21 @@ import httpx
 from botocore.exceptions import BotoCoreError
 from django.conf import settings
 from django.core import signing
+from django.db import connection
 from django.db.models import Q
 from django.http import FileResponse, Http404, HttpResponse
 from django.urls import reverse
 from rest_framework import generics, status
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import AllowAny
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.jewellery.indexing import PledgeImageUnavailable, read_pledge_image
 from apps.jewellery.models import JewelleryImage
+from apps.audit.services import record_event
 from .image_storage import (
     MAX_UPLOAD_BYTES,
     PRIVATE_IMAGE_SALT,
@@ -77,10 +80,51 @@ class PledgePagination(PageNumberPagination):
     max_page_size = 100
 
 
+class SystemHealthView(APIView):
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT 1")
+            database_status = "ONLINE"
+        except Exception:
+            logger.exception("Database health check failed")
+            database_status = "OFFLINE"
+
+        try:
+            response = httpx.get(f"{settings.ML_SERVICE_URL}/health", timeout=2.0)
+            ml_status = "ONLINE" if response.is_success else "OFFLINE"
+        except httpx.RequestError:
+            ml_status = "OFFLINE"
+
+        return Response(
+            {
+                "status": "ONLINE" if database_status == "ONLINE" else "OFFLINE",
+                "database": database_status,
+                "ml_service": ml_status,
+                "object_storage": "CONFIGURED" if object_storage_enabled() else "LOCAL",
+            },
+            status=status.HTTP_200_OK if database_status == "ONLINE" else status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+
+
 class PledgeListView(generics.ListAPIView):
     permission_classes = [AllowAny]
     pagination_class = PledgePagination
     serializer_class = PledgeListSerializer
+
+    def list(self, request, *args, **kwargs):
+        response = super().list(request, *args, **kwargs)
+        query = request.query_params.get("search", "").strip()
+        if query:
+            record_event(
+                request,
+                "PLEDGE_SEARCH",
+                "pledge",
+                metadata={"query_length": len(query)},
+            )
+        return response
 
     def get_queryset(self):
         queryset = Pledge.objects.select_related("customer").prefetch_related("items__images")
@@ -118,6 +162,7 @@ class PledgeDetailView(generics.RetrieveDestroyAPIView):
         if pledge.status != Pledge.Status.DELETED:
             pledge.status = Pledge.Status.DELETED
             pledge.save(update_fields=["status", "updated_at"])
+            record_event(request, "PLEDGE_SOFT_DELETE", "pledge", pledge.id)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
@@ -128,6 +173,7 @@ class CustomerOnboardingView(APIView):
         serializer = OnboardingSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         pledge = serializer.save()
+        record_event(request, "CUSTOMER_ONBOARDING", "pledge", pledge.id)
         pledge = Pledge.objects.select_related("customer").prefetch_related("items__images").get(pk=pledge.pk)
         return Response(
             PledgeDetailSerializer(pledge, context={"request": request}).data,
@@ -137,6 +183,8 @@ class CustomerOnboardingView(APIView):
 
 class PresignedImageUploadView(APIView):
     permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "uploads"
 
     def post(self, request):
         try:
@@ -155,6 +203,8 @@ class PresignedImageUploadView(APIView):
 
 class ImageUploadView(APIView):
     permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "uploads"
 
     def post(self, request):
         uploaded_file = request.FILES.get("image")
@@ -222,6 +272,8 @@ class PrivateImageAccessView(APIView):
 
 class MatchingSearchView(APIView):
     permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "matching"
     parser_classes = [MultiPartParser, FormParser]
     max_upload_bytes = 10 * 1024 * 1024
     max_top_k = 50
@@ -297,6 +349,13 @@ class MatchingSearchView(APIView):
         result["matches"] = self.pledge_matches(request, result["matches"], top_k)
         result["search_id"] = str(uuid.uuid4())
         result["status"] = "COMPLETED"
+        record_event(
+            request,
+            "JEWELLERY_MATCH_SEARCH",
+            "matching_search",
+            result["search_id"],
+            metadata={"match_count": len(result["matches"]), "top_k": top_k},
+        )
         return Response(result, status=status.HTTP_200_OK)
 
     def pledge_matches(self, request, candidates, top_k):

@@ -115,8 +115,41 @@ python manage.py index_pledge_images --all  # re-embed everything, e.g. after ch
 
 Images imported from the legacy app with `static/uploads/...` keys are read from the repository's `static/uploads` folder.
 
-This phase is a development migration, not a production security boundary.
-Authentication, role permissions, encrypted KYC storage, audit logging, and a
-configured matching service remain required before production use.
+## Phase 5 security and deployment
+
+Critical pledge searches, onboarding, soft deletes, and successful matching
+searches are recorded in `AuditLog`. Audit metadata intentionally excludes the
+search term and KYC values. Aadhaar remains masked in API responses. Audit
+records are visible read-only in Django admin.
+
+Anonymous and user API rates are configurable with `API_ANON_RATE` and
+`API_USER_RATE`; image upload and matching have separate scopes controlled by
+`API_UPLOAD_RATE` and `API_MATCHING_RATE`. Set `CACHE_URL` to Redis in deployed
+environments so throttle counters are shared across API processes. The Compose
+stack configures Redis for this purpose.
+
+JWT authentication and role-based API permissions are intentionally deferred
+at the user's request. The API still allows anonymous access; do not expose it
+to the public internet or treat this stack as production-ready until
+authentication, authorization, encrypted KYC storage, and a TLS-terminating
+ingress are configured. Production Django settings require an explicit secret
+key and enable secure cookies, HTTPS redirect, and HSTS by default. Compose
+disables HTTPS redirect because it serves local HTTP. For deployment, terminate
+TLS at the ingress and set `DJANGO_SECURE_SSL_REDIRECT=true` and
+`DJANGO_SECURE_HSTS_SECONDS=31536000`, `DJANGO_SESSION_COOKIE_SECURE=true`, and
+`DJANGO_CSRF_COOKIE_SECURE=true`; the frontend proxy preserves the ingress
+scheme for Django.
+
+Copy `.env.example` to `.env`, replace all local-only credentials, and start the
+containerized stack from the repository root:
+
+```powershell
+docker compose up --build
+```
+
+The React app is served at `http://localhost:8080`; Django runs migrations on
+startup, and `/api/v1/system/health/` reports database, ML-service, and storage
+configuration status. PostgreSQL, Redis, and MinIO data are persisted in named
+volumes. Keep production credentials in a secret manager rather than `.env`.
 
 Selecting an identification result opens the matched pledge's images and details, with a link to the full pledge record. The catalogue endpoints under `/api/v1/catalogue/` still serve the local `Dataset` reference images.

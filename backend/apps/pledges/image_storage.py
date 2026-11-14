@@ -33,10 +33,14 @@ def object_storage_enabled():
     return bool(settings.OBJECT_STORAGE_BUCKET)
 
 
-def storage_client():
+def storage_client(public=False):
     return boto3.client(
         "s3",
-        endpoint_url=settings.OBJECT_STORAGE_ENDPOINT_URL or None,
+        endpoint_url=(
+            settings.OBJECT_STORAGE_PUBLIC_ENDPOINT_URL
+            if public and settings.OBJECT_STORAGE_PUBLIC_ENDPOINT_URL
+            else settings.OBJECT_STORAGE_ENDPOINT_URL
+        ) or None,
         region_name=settings.OBJECT_STORAGE_REGION,
         aws_access_key_id=settings.OBJECT_STORAGE_ACCESS_KEY or None,
         aws_secret_access_key=settings.OBJECT_STORAGE_SECRET_KEY or None,
@@ -72,7 +76,7 @@ def create_upload_request(request, filename, content_type, file_size):
     extension = next(ext for ext, mime in IMAGE_FORMATS.values() if mime == content_type)
     object_key = f"uploads/{uuid.uuid4().hex}.{extension}"
     if object_storage_enabled():
-        presigned = storage_client().generate_presigned_post(
+        presigned = storage_client(public=True).generate_presigned_post(
             Bucket=settings.OBJECT_STORAGE_BUCKET,
             Key=object_key,
             Fields={"Content-Type": content_type},
@@ -166,9 +170,14 @@ def private_image_url(request, object_key):
         token = signing.dumps(object_key, salt=PRIVATE_IMAGE_SALT)
         return request.build_absolute_uri(reverse("pledge-image-access", args=[token]))
     if object_storage_enabled():
-        return default_storage.url(
-            object_key,
-            parameters={"ResponseCacheControl": "private, no-store"},
+        return storage_client(public=True).generate_presigned_url(
+            "get_object",
+            Params={
+                "Bucket": settings.OBJECT_STORAGE_BUCKET,
+                "Key": object_key,
+                "ResponseCacheControl": "private, no-store",
+            },
+            ExpiresIn=300,
         )
     token = signing.dumps(object_key, salt=PRIVATE_IMAGE_SALT)
     return request.build_absolute_uri(reverse("pledge-image-access", args=[token]))

@@ -10,10 +10,12 @@ from .views import (
     MatchingSearchView,
     PledgeDetailView,
     PledgeListView,
+    SystemHealthView,
 )
 
 
 urlpatterns = [
+    path("system/health/", SystemHealthView.as_view(), name="system-health"),
     path("pledges/", PledgeListView.as_view(), name="pledge-list"),
     path("pledges/<uuid:id>/", PledgeDetailView.as_view(), name="pledge-detail"),
     path("onboarding/register-customer/", CustomerOnboardingView.as_view(), name="customer-onboarding"),
