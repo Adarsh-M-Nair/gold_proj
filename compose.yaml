@@ -5,6 +5,8 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-goldsafe}
       POSTGRES_USER: ${POSTGRES_USER:-goldsafe}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    ports:
+      - "5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
