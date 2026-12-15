@@ -43,7 +43,7 @@ def index_pledge_image(image):
             f"{settings.ML_SERVICE_URL}/pledge-images/embed",
             data={"image_id": str(image.id)},
             files={"image": (Path(image.object_key).name, content, image.content_type or "application/octet-stream")},
-            timeout=60.0,
+            timeout=120.0,
         )
         response.raise_for_status()
     except PledgeImageUnavailable as error:

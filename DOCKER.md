@@ -4,9 +4,9 @@ This guide runs the complete application on one computer with Docker Compose. Ot
 
 ## What runs
 
-Compose starts PostgreSQL with pgvector, Redis, MinIO object storage, a one-time MinIO bucket initializer, the Django backend, a Celery worker, the ML service, and the frontend. The frontend's Nginx serves the web application and forwards `/api/` requests to Django inside the Compose network. Only the frontend is published to the host by default, on port `8080`.
+Compose starts PostgreSQL with pgvector, Redis, the Django backend, a Celery worker, the ML service, and the frontend. The frontend's Nginx serves the web application and forwards `/api/` requests to Django inside the Compose network. Only the frontend is published to the host by default, on port `8080`.
 
-PostgreSQL and Redis data, and MinIO objects, are stored in named Docker volumes. The `Dataset/` folder must be present alongside `compose.yaml`; it is mounted read-only into the backend and worker.
+PostgreSQL, Redis, and uploaded media are stored in named Docker volumes. The app uses local media storage by default; the `Dataset/` folder must be present alongside `compose.yaml` and is mounted read-only into the backend and worker.
 
 ## 1. Install prerequisites
 
@@ -89,16 +89,12 @@ DJANGO_CSRF_COOKIE_SECURE=false
 POSTGRES_DB=goldsafe
 POSTGRES_USER=goldsafe
 POSTGRES_PASSWORD=PASTE_A_UNIQUE_STRONG_PASSWORD
-
-MINIO_ROOT_USER=goldsafe-admin
-MINIO_ROOT_PASSWORD=PASTE_ANOTHER_UNIQUE_STRONG_PASSWORD
-OBJECT_STORAGE_BUCKET=goldsafe-private
-OBJECT_STORAGE_PUBLIC_ENDPOINT_URL=http://localhost:9000
-MINIO_API_CORS_ALLOW_ORIGIN=http://localhost:8080
 FRONTEND_PORT=8080
 ```
 
 Use a URL-safe value for `POSTGRES_PASSWORD`, because Compose inserts it into a PostgreSQL connection URL. The `DJANGO_SECRET_KEY` must have at least 50 characters when `DJANGO_DEBUG=false`. Keep `DJANGO_DEBUG=false` outside local development.
+
+Uploaded files are stored in the `backend_media_data` volume by default. To use an external S3-compatible service instead, configure the `OBJECT_STORAGE_*` variables for both `backend` and `celery-worker` in `compose.yaml`.
 
 For remote access over a local network, replace `localhost` in `DJANGO_ALLOWED_HOSTS` with the host's LAN IP address or DNS name. For example:
 
@@ -114,7 +110,7 @@ Run these commands from the directory containing `compose.yaml`:
 
 ```text
 docker compose config --quiet
-docker compose up --build -d
+docker compose up --build -d --remove-orphans
 docker compose ps
 ```
 
@@ -179,7 +175,7 @@ http://HOST_LAN_IP:8080/api/v1/system/health/
 
 ## 6. Public access with a domain and HTTPS (recommended)
 
-For public hosting, use a Linux VPS with a public IP address and a DNS name such as `app.example.com`. Add an `A` record pointing the name to the VPS IP. Allow inbound TCP ports `80` and `443` in the cloud firewall and host firewall. Restrict SSH to trusted IP addresses. Do not publish PostgreSQL, Redis, or the MinIO console to the public internet.
+For public hosting, use a Linux VPS with a public IP address and a DNS name such as `app.example.com`. Add an `A` record pointing the name to the VPS IP. Allow inbound TCP ports `80` and `443` in the cloud firewall and host firewall. Restrict SSH to trusted IP addresses. Do not publish PostgreSQL or Redis to the public internet.
 
 Install Caddy on Ubuntu or Debian using its official package repository:
 
@@ -203,28 +199,13 @@ DJANGO_CSRF_COOKIE_SECURE=true
 DJANGO_SECURE_HSTS_SECONDS=0
 ```
 
-If browser uploads or downloads use MinIO presigned URLs, give MinIO its own DNS name and route it through HTTPS too:
-
-```dotenv
-OBJECT_STORAGE_PUBLIC_ENDPOINT_URL=https://storage.example.com
-MINIO_API_CORS_ALLOW_ORIGIN=https://app.example.com
-```
-
-Create the `storage.example.com` DNS record pointing to the same VPS. The current Compose file binds MinIO's API and console to the host's loopback interface, so a host-installed Caddy can proxy the API without making MinIO's ports directly public.
-
 Edit `/etc/caddy/Caddyfile`:
 
 ```caddyfile
 app.example.com {
     reverse_proxy 127.0.0.1:8080
 }
-
-storage.example.com {
-    reverse_proxy 127.0.0.1:9000
-}
 ```
-
-The storage site is only needed if the application returns MinIO URLs for browsers to access. Never expose the MinIO console on port `9001` publicly.
 
 For a public server, change the `frontend` port mapping in `compose.yaml` so it is reachable only from the host, not directly from the internet:
 
@@ -286,13 +267,13 @@ docker compose up --build -d
 docker compose ps
 ```
 
-`docker compose down` preserves the PostgreSQL, Redis, and MinIO named volumes. **Do not run `docker compose down --volumes` or `docker volume prune`** unless you intentionally want to delete persistent application data. Back up important database and object-storage data regularly and test that you can restore it.
+`docker compose down` preserves the PostgreSQL, Redis, and uploaded-media named volumes. **Do not run `docker compose down --volumes` or `docker volume prune`** unless you intentionally want to delete persistent application data. Back up important data regularly and test that you can restore it.
 
 ## Troubleshooting
 
-- **Compose says a required variable is missing:** Ensure `.env` exists next to `compose.yaml`, contains `POSTGRES_PASSWORD`, `DJANGO_SECRET_KEY`, and `MINIO_ROOT_PASSWORD`, and that you ran Compose from that directory.
+- **Compose says a required variable is missing:** Ensure `.env` exists next to `compose.yaml`, contains `POSTGRES_PASSWORD` and `DJANGO_SECRET_KEY`, and that you ran Compose from that directory.
 - **A container exits or stays unhealthy:** Run `docker compose ps` and `docker compose logs --tail=200 SERVICE_NAME` (for example, `backend`, `postgres`, or `ml-service`).
 - **The page works on the host but not another computer:** Check that both devices are on a reachable network, the host LAN IP is correct, port `8080` is allowed by the firewall, and that the client can reach the host.
 - **Django reports a disallowed host:** Add the hostname or IP (without scheme or port) to `DJANGO_ALLOWED_HOSTS`, then run `docker compose up -d --force-recreate backend`.
-- **A browser upload fails on a remote/public deployment:** Verify that `OBJECT_STORAGE_PUBLIC_ENDPOINT_URL` is reachable from the browser, that the MinIO API is routed to it, and that `MINIO_API_CORS_ALLOW_ORIGIN` exactly matches the app's origin.
-- **A service cannot start because its port is already in use:** Change the corresponding host port in `.env` (`FRONTEND_PORT`, `MINIO_PORT`, or `MINIO_CONSOLE_PORT`) and recreate services with `docker compose up -d`.
+- **A browser upload fails when using external object storage:** Verify that the configured object-storage endpoint is reachable from the browser and that its CORS policy allows the app's origin.
+- **A service cannot start because its port is already in use:** Change the host port in `.env` (`FRONTEND_PORT`) and recreate services with `docker compose up -d`.

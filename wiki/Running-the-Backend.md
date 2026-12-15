@@ -7,7 +7,7 @@ The backend is a Django 5 + Django REST Framework API in `backend/`, with a Cele
 - Python 3.11
 - PostgreSQL 16 with the pgvector extension. Django requires `DATABASE_URL`; there is no SQLite fallback.
 - Redis (Celery broker and shared throttle cache)
-- Optional: MinIO or S3-compatible storage. Without it, Django stores files in local media storage.
+- Optional: external S3-compatible storage. Without it, Django stores files in local media storage.
 - The ML service for matching and embeddings (see [Running the ML Service](Running-the-ML-Service.md))
 
 ## 1. Start infrastructure
@@ -15,7 +15,7 @@ The backend is a Django 5 + Django REST Framework API in `backend/`, with a Cele
 The simplest option is to start only the infrastructure from Compose:
 
 ```powershell
-docker compose up -d postgres redis minio minio-init
+docker compose up -d postgres redis
 ```
 
 Compose does not publish PostgreSQL or Redis to the host. For local development, run them as standalone containers with published ports instead:
@@ -101,8 +101,8 @@ Set these to use a private S3-compatible bucket:
 ```dotenv
 OBJECT_STORAGE_BUCKET=goldsafe-private
 OBJECT_STORAGE_ENDPOINT_URL=http://127.0.0.1:9000
-OBJECT_STORAGE_ACCESS_KEY=<minio user>
-OBJECT_STORAGE_SECRET_KEY=<minio password>
+OBJECT_STORAGE_ACCESS_KEY=<storage access key>
+OBJECT_STORAGE_SECRET_KEY=<storage secret key>
 OBJECT_STORAGE_REGION=us-east-1
 OBJECT_STORAGE_ADDRESSING_STYLE=path
 ```

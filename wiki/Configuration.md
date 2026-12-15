@@ -39,20 +39,17 @@ Django loads the repository-root `.env` automatically (`python-dotenv`); real en
 | Variable | Description |
 |---|---|
 | `OBJECT_STORAGE_BUCKET` | Private bucket name; empty means local media storage |
-| `OBJECT_STORAGE_ENDPOINT_URL` | S3/MinIO endpoint used by the backend |
+| `OBJECT_STORAGE_ENDPOINT_URL` | Optional S3-compatible endpoint used by the backend |
 | `OBJECT_STORAGE_PUBLIC_ENDPOINT_URL` | Endpoint the browser uses for presigned uploads |
 | `OBJECT_STORAGE_ACCESS_KEY`, `OBJECT_STORAGE_SECRET_KEY` | Credentials |
 | `OBJECT_STORAGE_REGION` | Default `us-east-1` |
-| `OBJECT_STORAGE_ADDRESSING_STYLE` | `path` for MinIO |
+| `OBJECT_STORAGE_ADDRESSING_STYLE` | S3 request addressing style |
 
 ## Docker Compose only
 
 | Variable | Description |
 |---|---|
 | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | PostgreSQL container; password is required |
-| `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD` | MinIO credentials; password is required |
-| `MINIO_PORT`, `MINIO_CONSOLE_PORT` | Host ports for MinIO (default 9000, 9001) |
-| `MINIO_API_CORS_ALLOW_ORIGIN` | Allowed browser origin (default `http://localhost:8080`) |
 | `FRONTEND_PORT` | Host port for the web app (default 8080) |
 
 Compose assembles `DATABASE_URL` for containers from the `POSTGRES_*` variables, so use a URL-safe `POSTGRES_PASSWORD`.

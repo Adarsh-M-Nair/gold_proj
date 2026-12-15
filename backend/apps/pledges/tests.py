@@ -238,6 +238,7 @@ class PledgeApiTests(TestCase):
             )
 
             self.assertTrue(process_pledge_image.run(str(image.id)))
+            self.assertEqual(post.call_args.kwargs["timeout"], 120.0)
             image.refresh_from_db()
             self.assertEqual(image.embedding_status, JewelleryImage.EmbeddingStatus.COMPLETED)
             self.assertEqual(image.thumbnail_object_key, f"thumbnails/{image.id}.webp")

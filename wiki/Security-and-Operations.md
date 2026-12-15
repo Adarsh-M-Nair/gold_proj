@@ -29,7 +29,7 @@ The planned role model (from `IMPLEMENTATION.md`) is Branch Staff, Branch Manage
 
 ## Backups
 
-Back up the PostgreSQL volume (`postgres_data`) and the MinIO volume (`minio_data`) together; they reference each other through image object keys. Embeddings can be regenerated with `index_pledge_images --all`.
+Back up the PostgreSQL volume (`postgres_data`) and uploaded-media volume (`backend_media_data`) together; database records reference stored images. If using external object storage instead, back it up according to that provider's guidance. Embeddings can be regenerated with `index_pledge_images --all`.
 
 ## Legacy data
 

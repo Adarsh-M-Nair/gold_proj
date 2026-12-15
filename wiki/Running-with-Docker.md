@@ -8,8 +8,6 @@ Docker Compose runs the full stack. This page summarises the steps; [DOCKER.md](
 |---|---|---|
 | `postgres` | PostgreSQL 16 + pgvector | none |
 | `redis` | Celery broker and cache | none |
-| `minio` | Object storage | `127.0.0.1:9000` (API), `127.0.0.1:9001` (console) |
-| `minio-init` | One-shot job creating the bucket | none |
 | `backend` | Django via Gunicorn; runs migrations on start | none |
 | `celery-worker` | Background image processing | none |
 | `ml-service` | FastAPI embedding service | none |
@@ -26,7 +24,7 @@ Docker Compose runs the full stack. This page summarises the steps; [DOCKER.md](
    Copy-Item .env.example .env
    ```
 
-3. Replace the sample secrets. `DJANGO_SECRET_KEY` (at least 50 characters), `POSTGRES_PASSWORD`, and `MINIO_ROOT_PASSWORD` are mandatory. Use a URL-safe `POSTGRES_PASSWORD`.
+3. Replace the sample secrets. `DJANGO_SECRET_KEY` (at least 50 characters) and `POSTGRES_PASSWORD` are mandatory. Use a URL-safe `POSTGRES_PASSWORD`.
 
    ```powershell
    py -c "import secrets; print(secrets.token_urlsafe(48))"
@@ -36,7 +34,7 @@ Docker Compose runs the full stack. This page summarises the steps; [DOCKER.md](
 
    ```powershell
    docker compose config --quiet
-   docker compose up --build -d
+   docker compose up --build -d --remove-orphans
    docker compose ps
    ```
 
@@ -65,7 +63,7 @@ docker compose down -v         # stop and delete all volumes (destroys data)
 
 ## Data persistence
 
-PostgreSQL, Redis, and MinIO data live in the named volumes `postgres_data`, `redis_data`, and `minio_data`.
+PostgreSQL, Redis, and uploaded media live in the named volumes `postgres_data`, `redis_data`, and `backend_media_data`.
 
 ## LAN and public access
 
